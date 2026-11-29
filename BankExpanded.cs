@@ -31,6 +31,7 @@ namespace BanksOverhaul
         public long RemainedDays;
         public bool BonusRewarded;
         public QualityType Quality;
+        public bool Banished;
 
 
         #endregion
@@ -41,6 +42,7 @@ namespace BanksOverhaul
             SetBankDepositDate(0);
             SetRemainedDays(0);
             SetBonusRewarded(false);
+            SetBanished(false);
 
         }
 
@@ -72,6 +74,13 @@ namespace BanksOverhaul
 
         }
 
+        public bool IsBanished()
+        {
+
+            return Banished;
+
+        }
+
 
         public void SetBankDepositDate(long _BankDepositDate)
         {
@@ -98,6 +107,13 @@ namespace BanksOverhaul
         {
 
             Quality = _Quality;
+
+        }
+
+        public void SetBanished(bool _Banished)
+        {
+
+            Banished = _Banished;
 
         }
 

@@ -26,6 +26,7 @@ using UnityEngine.Profiling;
 using static BanksOverhaul.GlobalConfig;
 using static BanksOverhaul.BankMessageHandler;
 using DaggerfallWorkshop.Game.Utility;
+using DaggerfallWorkshop.Game.UserInterface;
 
 
 namespace BanksOverhaul
@@ -75,8 +76,6 @@ namespace BanksOverhaul
 
         private bool HasLoadedData = false;
         private bool LoadedFirstTime = false;
-        private bool PunishPrisonApplied = false;
-        private bool PunishBanishApplied = false;
         public static int LoanAmount { get; set; }
         public static int DepositDaysNumber { get; set; }
         public static int BankStructSize = DaggerfallUnity.Instance.ContentReader.MapFileReader.RegionCount;
@@ -171,6 +170,18 @@ namespace BanksOverhaul
                 {
                     ResetDatePunish = modSettings.GetValue<bool>("PrisonConsequencesSettings", "AllowDepositDateReset");
                     BankBan = modSettings.GetValue<bool>("PrisonConsequencesSettings", "AllowBankBanning");
+
+                    DaggerfallCourtWindow.OnEndPrisonTime -= PunishPrison;
+                    DaggerfallUI.UIManager.OnWindowChange -= PunishBanishment;
+
+                    if (ResetDatePunish == true)
+                        DaggerfallCourtWindow.OnEndPrisonTime += PunishPrison;
+
+                    if (BankBan == true)
+                    {
+                        SyncBanished();
+                        DaggerfallUI.UIManager.OnWindowChange += PunishBanishment;
+                    }
                 }
             }
             catch
@@ -206,6 +217,9 @@ namespace BanksOverhaul
             StartGameBehaviour.OnStartGame += (_, __) =>
             {
                 HasLoadedData = true;
+                LoadedFirstTime = false;
+                LastCheckoutDate = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime() + ConversionTime;
+                RegionEventsRemainedDays = 0;
             };
 
         }
@@ -221,18 +235,16 @@ namespace BanksOverhaul
 
                     for (int i = 0; i < BankStructSize; i++)
                         bankstruct[i] = new BankExpanded();
+
+                    if (BankBan == true)
+                        SyncBanished();
+
                     LoadedFirstTime = true;
 
                 }
 
                 if (RegionFactors == true)
                     WriteRegionFlags();
-
-                if (ResetDatePunish == true)
-                    PunishPrison();
-
-                if (BankBan == true)
-                    PunishBanishment();
 
                 if (AutomaticDeposit == true && AllowDepositing == true)
                 {
@@ -511,77 +523,61 @@ namespace BanksOverhaul
         }
 
         #region PrisonConsequences
-        private void PunishBanishment()
+
+        private bool IsRegionBanished(int regionIndex)
+        {
+            return (playerentity.RegionData[regionIndex].SeverePunishmentFlags & 1) != 0;
+        }
+
+        private void SyncBanished()
+        {
+            for (int i = 0; i < BankStructSize; i++)
+                if (bankstruct[i] != null && IsRegionBanished(i) == true)
+                    bankstruct[i].SetBanished(true);
+        }
+
+        private void PunishBanishment(object sender, EventArgs eventargs)
         {
             Profiler.BeginSample(ProfilingTag + nameof(PunishBanishment));
 
-            if (playerentity.Arrested == true && PunishBanishApplied == false)
+            IUserInterfaceWindow top = DaggerfallUI.UIManager.TopWindow;
+            int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+
+
+            if (bankstruct[index] != null && IsRegionBanished(index) == true && bankstruct[index].IsBanished() == false)
             {
-
-                int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
-
-                if (playerentity.RegionData[index].SeverePunishmentFlags == 1)
-                {
-                    bankstruct[index].SetBankDepositDate(0);
-                    PunishBanishApplied = true;
-                }
-
-            }
-            else if (playerentity.Arrested == false && PunishBanishApplied == true)
-            {
-
-                PunishBanishApplied = false;
+                bankstruct[index].SetBanished(true);
+                bankstruct[index].SetBankDepositDate(0);
                 DaggerfallUI.AddHUDText(PrisonMessageHandler(PrisonMessage.BANISH), MessageDelay);
-
             }
-
-            if (GameManager.Instance.PlayerEnterExit.BuildingType == DFLocation.BuildingTypes.Bank)
+            else if (top is DaggerfallMerchantServicePopupWindow && GameManager.Instance.PlayerEnterExit.BuildingType == DFLocation.BuildingTypes.Bank && IsRegionBanished(index))
             {
-                int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+                StaticNPC currentNPC = QuestMachine.Instance.LastNPCClicked;
 
-                if (playerentity.RegionData[index].SeverePunishmentFlags == 1 && QuestMachine.Instance.LastNPCClicked != null)
-                {
+                DaggerfallUI.UIManager.PopWindow();
 
-                    StaticNPC currentNPC = QuestMachine.Instance.LastNPCClicked;
+                if (currentNPC != null && currentNPC.Data.factionID == 510)
+                    currentNPC.gameObject.SetActive(false);
 
-                    if (currentNPC.gameObject.activeSelf == true && currentNPC.Data.factionID == 510)
-                    {
-                        DaggerfallUI.UIManager.PopWindow();
-                        currentNPC.gameObject.SetActive(false);
-                        DaggerfallUI.MessageBox(RaceBanMessage(playerentity.RaceTemplate.Name), true);
-                    }
-
-                }
+                DaggerfallUI.MessageBox(RaceBanMessage(playerentity.RaceTemplate.Name), true);
             }
 
             Profiler.EndSample();
-
         }
 
         private void PunishPrison()
         {
             Profiler.BeginSample(ProfilingTag + nameof(PunishPrison));
 
-            if (playerentity.InPrison == true && PunishPrisonApplied == false)
-            {
-                int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+            int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
 
-                if (bankstruct[index].GetBankDepositDate() != 0)
-                {
-                    bankstruct[index].SetBankDepositDate(0);
-                    PunishPrisonApplied = true;
-                }
-            }
-            else if (playerentity.InPrison == false && PunishPrisonApplied == true)
+            if (bankstruct[index] != null && bankstruct[index].GetBankDepositDate() != 0)
             {
-
+                bankstruct[index].SetBankDepositDate(0);
                 DaggerfallUI.AddHUDText(PrisonMessageHandler(PrisonMessage.PRISON), MessageDelay);
-                PunishPrisonApplied = false;
-
             }
 
             Profiler.EndSample();
-
         }
 
         #endregion
@@ -664,8 +660,10 @@ namespace BanksOverhaul
                 for (int i = 0; i < BankStructSize; i++)
                 {
                     bankstruct[i] = bankSaveData.bankstruct[i];
-
                 }
+
+                if (BankBan == true)
+                    SyncBanished();
 
                 LoadedFirstTime = bankSaveData.LoadedFirstTime;
                 RegionEventsRemainedDays = bankSaveData.RegionEventsRemainedDays;
