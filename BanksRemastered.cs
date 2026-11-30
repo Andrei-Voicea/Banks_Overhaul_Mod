@@ -295,10 +295,8 @@ namespace BanksOverhaul
 
             if (HasLoadedData == true && GameManager.Instance.PlayerEnterExit.BuildingType == DFLocation.BuildingTypes.Bank && PlayerActivate.IsBuildingOpen(DFLocation.BuildingTypes.Bank))
             {
-
-                DaggerfallMessageBox mb = null;
                 int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
-                mb = DaggerfallUI.MessageBox(PrintBankQualityMessage(bankstruct[index].GetQualityType()), true);
+                DaggerfallUI.MessageBox(PrintBankQualityMessage(bankstruct[index].GetQualityType()), true);
             }
 
         }
@@ -349,6 +347,7 @@ namespace BanksOverhaul
                 DaggerfallBankManager.BankAccounts[index].accountGold += BonusGold;
                 DaggerfallUI.AddHUDText(GeneralMessageHandler(MessageState.REWARD, BonusGold, (int)bonusrate), MessageDelay);
                 bankstruct[index].SetBonusRewarded(true);
+                bankstruct[index].SetBankDepositDate(0);
 
             }
 
@@ -370,6 +369,7 @@ namespace BanksOverhaul
                 if (bankstruct[index].GetBankDepositDate() == 0)
                 {
                     long date = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime() + ConversionTime;
+                    bankstruct[index].SetRemainedDays(0);
                     bankstruct[index].SetBankDepositDate(date);
                     DaggerfallUI.AddHUDText(GeneralMessageHandler(DepositDaysNumber == 1 ? MessageState.DEPOSIT_ONE_DAY : MessageState.DEPOSIT, DepositDaysNumber), MessageDelay);
 
@@ -422,7 +422,7 @@ namespace BanksOverhaul
                 bankstruct[index].SetBankDepositDate(CurrentDate);
 
                 if (DaysPassedFromLastPayout >= DepositDaysDue)
-                    bankstruct[index].SetRemainedDays((DaysPassedFromLastPayout % DepositDaysDue));
+                    bankstruct[index].SetRemainedDays(DaysPassedFromLastPayout % DepositDaysDue);
                 else bankstruct[index].SetBankDepositDate(0);
 
             }
@@ -547,7 +547,7 @@ namespace BanksOverhaul
             if (bankstruct[index] != null && IsRegionBanished(index) == true && bankstruct[index].IsBanished() == false)
             {
                 bankstruct[index].SetBanished(true);
-                bankstruct[index].SetBankDepositDate(0);
+                bankstruct[index].ResetDeposit();
                 DaggerfallUI.AddHUDText(PrisonMessageHandler(PrisonMessage.BANISH), MessageDelay);
             }
             else if (top is DaggerfallMerchantServicePopupWindow && GameManager.Instance.PlayerEnterExit.BuildingType == DFLocation.BuildingTypes.Bank && IsRegionBanished(index))
@@ -573,7 +573,7 @@ namespace BanksOverhaul
 
             if (bankstruct[index] != null && bankstruct[index].GetBankDepositDate() != 0)
             {
-                bankstruct[index].SetBankDepositDate(0);
+                bankstruct[index].ResetDeposit();
                 DaggerfallUI.AddHUDText(PrisonMessageHandler(PrisonMessage.PRISON), MessageDelay);
             }
 
@@ -638,7 +638,7 @@ namespace BanksOverhaul
             }
             catch
             {
-                Debug.LogError(MessageState.GET_SAVE_ERROR);
+                Debug.LogError(GeneralMessageHandler(MessageState.GET_SAVE_ERROR));
                 Profiler.EndSample();
                 return null;
             }

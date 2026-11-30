@@ -120,7 +120,17 @@ namespace BanksOverhaul
 
         #endregion
 
+        #region Class Methods
 
+        public void ResetDeposit()
+        {
+            
+            SetBankDepositDate(0);
+            SetRemainedDays(0);
+
+        }
+
+        #endregion
 
     }
 
