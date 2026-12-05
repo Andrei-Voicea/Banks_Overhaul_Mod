@@ -11,21 +11,22 @@ using UnityEngine;
 
 namespace BanksOverhaul
 {
+
+    public enum QualityType
+    {
+
+        UNDEFINED = 10,
+        WORST = -2,
+        POOR = -1,
+        AVERAGE = 0,
+        GOOD = 1,
+        BEST = 2
+
+
+    }
+
     public class BankExpanded
     {
-        public enum QualityType
-        {
-
-            UNDEFINED = 10,
-            WORST = -2,
-            POOR = -1,
-            AVERAGE = 0,
-            GOOD = 1,
-            BEST = 2
-
-
-        }
-
         #region Variables
         public long BankDepositDate;
         public long RemainedDays;

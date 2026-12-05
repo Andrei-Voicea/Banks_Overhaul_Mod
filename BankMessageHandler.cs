@@ -6,12 +6,47 @@
 //Made by: Andrei Voicea                                          //
 ////////////////////////////////////////////////////////////////////
 
-using static BanksOverhaul.BankExpanded;
-
 namespace BanksOverhaul
 {
     public class BankMessageHandler
     {
+        #region enums
+        public enum DepositMessageState
+        {
+            DEPOSIT_ONE_DAY = 0,
+            DEPOSIT = 1,
+            REWARD = 2,
+            FAILED_DEPOSIT = 3,
+            MISSED_DEPOSIT = 4,
+            ZERO_PROFIT = 5,
+
+        }
+
+        public enum BankModErrors
+        {
+
+            FAILED_LOAD_SETTINGS = 0,
+            GET_SAVE_ERROR = 1,
+            LOAD_SAVE_ERROR = 2
+
+        }
+        public enum PrisonMessage
+        {
+
+            PRISON = 0,
+            BANISH = 1
+
+        }
+
+        public enum RegionEventMessage
+        {
+            DISASTER,
+            DISASTER_NO_LOSS,
+            WAR_WON,
+            WAR_WON_NO_GAIN
+        }
+
+        #endregion
         public static string PrintBankQualityMessage(QualityType quality)
         {
             switch (quality)
@@ -38,11 +73,11 @@ namespace BanksOverhaul
 
         }
 
-        public static string RegionEventsMessageBad(string RegionName, byte flags, int goldlost)
+        #region RegionEvents
+        public static string GetDisasterNames(byte flags)
         {
 
-            string buffer = RegionName + " is ravaged by";
-
+            string buffer = "";
 
             if ((flags & 1) != 0)
                 buffer += " Lost War ";
@@ -56,65 +91,70 @@ namespace BanksOverhaul
             if (((flags >> 3) & 1) != 0)
                 buffer += " Crime Waves ";
 
-            buffer += ", you lost " + goldlost.ToString() + " gold";
-
             return buffer;
 
         }
 
-        public static string RegionEventsMessageGood(string RegionName, int goldwon)
+        public static string RegionEventsMessageHandler(RegionEventMessage regioneventcode, string regionName, byte flags = 0, int gold = 0)
         {
+            switch (regioneventcode)
+            {
+                case RegionEventMessage.DISASTER:
+                    return regionName + " is ravaged by" + GetDisasterNames(flags) + ", you lost " + gold + " gold";
 
-            return "War won in " + RegionName + ", you got " + goldwon.ToString() + " gold";
+                case RegionEventMessage.DISASTER_NO_LOSS:
+                    return regionName + " is ravaged by" + GetDisasterNames(flags) + ", your savings were spared";
 
+                case RegionEventMessage.WAR_WON:
+                    return "War won in " + regionName + ", you got " + gold + " gold";
+
+                case RegionEventMessage.WAR_WON_NO_GAIN:
+                    return "War won in " + regionName + ", savings too small for spoils";
+            }
+            return "Wrong Region Event Code";
         }
 
-        public enum MessageState
-        {
-            DEPOSIT_ONE_DAY = 0,
-            DEPOSIT = 1,
-            REWARD = 2,
-            FAILED_DEPOSIT = 3,
-            FAILED_LOAD_SETTINGS = 4,
-            MISSED_DEPOSIT = 5,
-            GET_SAVE_ERROR = 6,
-            LOAD_SAVE_ERROR = 7
-        }
-
-        public enum PrisonMessage
+        #endregion
+        public static string ErrorMessageHandler(BankModErrors error)
         {
 
-            PRISON = 0,
-            BANISH = 1
+            switch (error)
+            {
+                case BankModErrors.FAILED_LOAD_SETTINGS:
+                    return "Failed To Load Settings";
+                case BankModErrors.GET_SAVE_ERROR:
+                    return "Failed To Get Saved Data";
+
+                case BankModErrors.LOAD_SAVE_ERROR:
+                    return "Failed To Load Saved Data";
+            }
+
+            return "Wrong Error Code";
 
         }
-        public static string GeneralMessageHandler(MessageState MessageCode, int MessageNumber = 0, int MessageNumber2 = 0)
+        public static string DepositMessageHandler(DepositMessageState MessageCode, int MessageNumber = 0, int MessageNumber2 = 0)
         {
             switch (MessageCode)
             {
-                case MessageState.DEPOSIT_ONE_DAY:
+                case DepositMessageState.DEPOSIT_ONE_DAY:
                     return "Bonus deposit gold in " + MessageNumber + " day";
 
-                case MessageState.DEPOSIT:
+                case DepositMessageState.DEPOSIT:
                     return "Bonus deposit gold in " + MessageNumber + " days";
 
-                case MessageState.REWARD:
+                case DepositMessageState.REWARD:
                     return "Your Deposit Generated " + MessageNumber.ToString() + " Gold with " + MessageNumber2.ToString() + "% rate";
 
-                case MessageState.FAILED_DEPOSIT:
+                case DepositMessageState.FAILED_DEPOSIT:
                     return "Failed Deposit";
 
-                case MessageState.FAILED_LOAD_SETTINGS:
-                    return "Failed To Load Settings";
-
-                case MessageState.MISSED_DEPOSIT:
+                case DepositMessageState.MISSED_DEPOSIT:
                     return "You Missed The Bonus Gold";
 
-                case MessageState.GET_SAVE_ERROR:
-                    return "Failed To Get Saved Data";
+                case DepositMessageState.ZERO_PROFIT:
+                    return "You Don't Have Enough Gold to Generate Profit";
 
-                case MessageState.LOAD_SAVE_ERROR:
-                    return "Failed To Load Saved Data";
+
 
             }
             return "Wrong Message Code";
