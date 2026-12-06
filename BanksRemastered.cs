@@ -41,6 +41,7 @@ namespace BanksOverhaul
         public bool LoadedFirstTime;
         public long RegionEventsRemainedDays;
         public long LastCheckoutDate;
+        public bool DepositsActive = true;
     }
 
     public class BanksRemastered : MonoBehaviour, IHasModSaveData
@@ -77,6 +78,7 @@ namespace BanksOverhaul
 
         private bool HasLoadedData = false;
         private bool LoadedFirstTime = false;
+        private bool DepositsActive = false;
 
         private bool HadLOC = false;
         public static int LoanAmount { get; set; }
@@ -191,6 +193,9 @@ namespace BanksOverhaul
                         DaggerfallUI.UIManager.OnWindowChange += PunishBanishment;
                     }
                 }
+
+                if (change.HasChanged("DepositSettings", "AllowDepositing"))
+                    SyncDepositState();
             }
             catch
             {
@@ -242,12 +247,16 @@ namespace BanksOverhaul
                 {
 
                     for (int i = 0; i < BankStructSize; i++)
+                    {
                         bankstruct[i] = new BankExpanded();
 
-                    if (BankBan == true)
-                        SyncBanished();
+                        if (BankBan == true)
+                            SyncBanishedRegion(i);
+                    }
 
                     LoadedFirstTime = true;
+                    DepositsActive = false;
+                    SyncDepositState();
 
                 }
 
@@ -280,7 +289,7 @@ namespace BanksOverhaul
             BankRecordData_v1[] accounts = DaggerfallBankManager.BankAccounts;
 
             for (int i = 0; i < BankStructSize; i++)
-                if (accounts[i].loanTotal > 0)
+                if (accounts[i].loanTotal > 0 && (BankBan == false || IsRegionBanished(i) == false))
                     return true;
 
             return false;
@@ -309,6 +318,33 @@ namespace BanksOverhaul
 
         }
 
+
+        #region DepositState
+
+        private void SyncDepositState()
+        {
+            if (HasLoadedData == false || LoadedFirstTime == false || AllowDepositing == DepositsActive)
+                return;
+
+            long CurrentDate = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime() + ConversionTime;
+
+            for (int i = 0; i < BankStructSize; i++)
+            {
+                if (bankstruct[i] == null)
+                    continue;
+
+                bankstruct[i].ResetDeposit();
+                bankstruct[i].SetBonusRewarded(false);
+
+                if (AllowDepositing == true && DaggerfallBankManager.BankAccounts[i].accountGold > 0 && (BankBan == false || IsRegionBanished(i) == false))
+                    bankstruct[i].SetBankDepositDate(CurrentDate);
+            }
+
+            DepositsActive = AllowDepositing;
+            
+        }
+
+        #endregion
 
         #region NOAUTO
 
@@ -586,16 +622,24 @@ namespace BanksOverhaul
 
         #region PrisonConsequences
 
-        private bool IsRegionBanished(int regionIndex)
+        private static bool IsRegionBanished(int regionIndex)
         {
             return (playerentity.RegionData[regionIndex].SeverePunishmentFlags & 1) != 0;
+        }
+
+        private void SyncBanishedRegion(int i)
+        {
+            if (bankstruct[i] != null && IsRegionBanished(i) == true)
+            {
+                bankstruct[i].SetBanished(true);
+                bankstruct[i].ResetDeposit();
+            }
         }
 
         private void SyncBanished()
         {
             for (int i = 0; i < BankStructSize; i++)
-                if (bankstruct[i] != null && IsRegionBanished(i) == true)
-                    bankstruct[i].SetBanished(true);
+                SyncBanishedRegion(i);
         }
 
         private void PunishBanishment(object sender, EventArgs eventargs)
@@ -695,7 +739,8 @@ namespace BanksOverhaul
                 bankstruct = new BankExpanded[BankStructSize],
                 LoadedFirstTime = false,
                 RegionEventsRemainedDays = 0,
-                LastCheckoutDate = 0
+                LastCheckoutDate = 0,
+                DepositsActive = false
 
             };
 
@@ -726,6 +771,7 @@ namespace BanksOverhaul
                 saveData.LoadedFirstTime = LoadedFirstTime;
                 saveData.RegionEventsRemainedDays = RegionEventsRemainedDays;
                 saveData.LastCheckoutDate = LastCheckoutDate;
+                saveData.DepositsActive = DepositsActive;
 
                 Profiler.EndSample();
 
@@ -764,7 +810,10 @@ namespace BanksOverhaul
                 LoadedFirstTime = bankSaveData.LoadedFirstTime;
                 RegionEventsRemainedDays = bankSaveData.RegionEventsRemainedDays;
                 LastCheckoutDate = bankSaveData.LastCheckoutDate;
+                DepositsActive = bankSaveData.DepositsActive;
                 HasLoadedData = true;
+
+                SyncDepositState();
 
             }
             catch
