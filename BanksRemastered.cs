@@ -25,6 +25,9 @@ using DaggerfallWorkshop.Game.Questing;
 using UnityEngine.Profiling;
 using static BanksOverhaul.GlobalConfig;
 using static BanksOverhaul.BankMessageHandler;
+using DaggerfallWorkshop.Game.Utility;
+using DaggerfallWorkshop.Game.UserInterface;
+using DaggerfallWorkshop.Game.Items;
 
 
 namespace BanksOverhaul
@@ -35,10 +38,10 @@ namespace BanksOverhaul
     {
 
         public BankExpanded[] bankstruct = new BankExpanded[BanksRemastered.BankStructSize];
-        public bool HasLoan;
         public bool LoadedFirstTime;
         public long RegionEventsRemainedDays;
         public long LastCheckoutDate;
+        public bool DepositsActive = true;
     }
 
     public class BanksRemastered : MonoBehaviour, IHasModSaveData
@@ -50,8 +53,7 @@ namespace BanksOverhaul
 
         private const long ConversionTime = DaggerfallDateTime.DaysPerYear * DaggerfallDateTime.MinutesPerDay;
         private const float MessageDelay = 6f;
-
-        private const long DaysForRegionFlagRefresh = 55500;
+        private const int GoldCap = 500000;
 
         #endregion
 
@@ -76,16 +78,10 @@ namespace BanksOverhaul
 
 
         private bool HasLoadedData = false;
-        private bool HasLoan = false;
         private bool LoadedFirstTime = false;
-        private bool LoadedEventsFirstTime = false;
+        private bool DepositsActive = false;
 
-        private bool PunishPrisonApplied = false;
-        private bool PunishBanishApplied = false;
-
-
-
-
+        private bool HadLOC = false;
         public static int LoanAmount { get; set; }
         public static int DepositDaysNumber { get; set; }
         public static int BankStructSize = DaggerfallUnity.Instance.ContentReader.MapFileReader.RegionCount;
@@ -95,8 +91,6 @@ namespace BanksOverhaul
         public static int SpoilsOfWar { get; set; }
         private long DepositDaysDue;
         private long RegionEventsRemainedDays;
-        private int initialLoanAmount;
-
         private long LastCheckoutDate = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime() + ConversionTime;
 
         public static float BonusRate { get; set; }
@@ -132,142 +126,86 @@ namespace BanksOverhaul
 
                 if (change.HasChanged("DepositSettings"))
                 {
-                    bool PreviousAutomaticDepositSetting = AutomaticDeposit;
-                    bool PreviousBankQuality = BankQuality;
-                    bool PreviousAllowDepositing = AllowDepositing;
-
-
-                    AllowDepositing = mod.GetSettings().GetValue<bool>("DepositSettings", "AllowDepositing");
-                    AutomaticDeposit = mod.GetSettings().GetValue<bool>("DepositSettings", "AllowAutomaticDepositing");
-                    BonusRate = mod.GetSettings().GetValue<float>("DepositSettings", "BonusRate");
-                    DepositDaysNumber = mod.GetSettings().GetValue<int>("DepositSettings", "DepositDays");
-                    BankQuality = mod.GetSettings().GetValue<bool>("DepositSettings", "AllowBankQuality");
-                    BonusRateWithStats = mod.GetSettings().GetValue<bool>("DepositSettings", "AllowStatsForBonus");
-                    BonusRateOffset = BonusRateOffsetVals[mod.GetSettings().GetInt("DepositSettings", "BonusRateOffset")];
+                    AllowDepositing = modSettings.GetValue<bool>("DepositSettings", "AllowDepositing");
+                    AutomaticDeposit = modSettings.GetValue<bool>("DepositSettings", "AllowAutomaticDepositing");
+                    BonusRate = modSettings.GetValue<float>("DepositSettings", "BonusRate");
+                    DepositDaysNumber = modSettings.GetValue<int>("DepositSettings", "DepositDays");
+                    BankQuality = modSettings.GetValue<bool>("DepositSettings", "AllowBankQuality");
+                    BonusRateWithStats = modSettings.GetValue<bool>("DepositSettings", "AllowStatsForBonus");
+                    BonusRateOffset = BonusRateOffsetVals[modSettings.GetInt("DepositSettings", "BonusRateOffset")];
                     DepositDaysDue = DaggerfallDateTime.MinutesPerDay * DepositDaysNumber;
 
+                    DaggerfallBankManager.OnDepositGold -= SetDepositTimer;
+                    DaggerfallBankManager.OnDepositLOC -= SetDepositTimer;
+                    DaggerfallBankManager.OnDepositGold -= AUTOSetDepositTimer;
+                    DaggerfallBankManager.OnDepositLOC -= AUTOSetDepositTimer;
+                    OnTransitionInterior -= HandleTransitionToInterior;
+                    DaggerfallUI.UIManager.OnWindowChange -= CheckLetterOfCredit;
+                    DaggerfallBankManager.OnWithdrawLOC -= LetterOfCreditWithdrawn;
 
-                    if (AutomaticDeposit != PreviousAutomaticDepositSetting || AllowDepositing != PreviousAllowDepositing || LoadedEventsFirstTime == false)
+                    if (AllowDepositing == true)
                     {
+                        DaggerfallUI.UIManager.OnWindowChange += CheckLetterOfCredit;
+                        DaggerfallBankManager.OnWithdrawLOC += LetterOfCreditWithdrawn;
 
-                        if (AutomaticDeposit == true && AllowDepositing == true)
+                        if (AutomaticDeposit == true)
                         {
-                            if (LoadedEventsFirstTime == true)
-                            {
-                                DaggerfallBankManager.OnDepositGold -= SetDepositTimer;
-                                DaggerfallBankManager.OnDepositLOC -= SetDepositTimer;
-                            }
-
                             DaggerfallBankManager.OnDepositGold += AUTOSetDepositTimer;
                             DaggerfallBankManager.OnDepositLOC += AUTOSetDepositTimer;
-
-
                         }
-                        else if (AutomaticDeposit == false && AllowDepositing == true)
+                        else
                         {
-                            if (LoadedEventsFirstTime == true)
-                            {
-                                DaggerfallBankManager.OnDepositGold -= AUTOSetDepositTimer;
-                                DaggerfallBankManager.OnDepositLOC -= AUTOSetDepositTimer;
-                            }
-
-
                             DaggerfallBankManager.OnDepositGold += SetDepositTimer;
                             DaggerfallBankManager.OnDepositLOC += SetDepositTimer;
-
-
                         }
-                        else
-                        {
 
-                            if (LoadedEventsFirstTime == true)
-                            {
-                                DaggerfallBankManager.OnDepositGold -= AUTOSetDepositTimer;
-                                DaggerfallBankManager.OnDepositLOC -= AUTOSetDepositTimer;
-                                DaggerfallBankManager.OnDepositGold -= SetDepositTimer;
-                                DaggerfallBankManager.OnDepositLOC -= SetDepositTimer;
-                            }
-
-
-                        }
-                    }
-
-                    if (BankQuality != PreviousBankQuality || AllowDepositing != PreviousAllowDepositing || LoadedEventsFirstTime == false)
-                    {
-
-                        if (BankQuality == true && AllowDepositing == true)
+                        if (BankQuality == true)
                             OnTransitionInterior += HandleTransitionToInterior;
-                        else
-                        {
-                            if (LoadedEventsFirstTime == true)
-                                OnTransitionInterior -= HandleTransitionToInterior;
-                        }
                     }
-
-
-
                 }
 
                 if (change.HasChanged("LoanSettings"))
                 {
-                    bool PreviousRestrictLoanOption = RestrictLoanOption;
-                    RestrictLoanOption = mod.GetSettings().GetValue<bool>("LoanSettings", "AllowLoanRestriction");
-                    LoanAmount = loanVals[mod.GetSettings().GetInt("LoanSettings", "LoanMaxPerLevel")];
-                    initialLoanAmount = LoanAmount;
-
-
-                    if (RestrictLoanOption != PreviousRestrictLoanOption || LoadedEventsFirstTime == false)
-                    {
-
-                        if (RestrictLoanOption == true)
-                        {
-                            DaggerfallBankManager.OnBorrowLoan += RestrictLoaning;
-                            DaggerfallBankManager.OnRepayLoan += EnableLoaning;
-
-                        }
-                        else
-                        {
-                            if (LoadedEventsFirstTime == true)
-                            {
-                                DaggerfallBankManager.OnBorrowLoan -= RestrictLoaning;
-                                DaggerfallBankManager.OnRepayLoan -= EnableLoaning;
-                            }
-
-                        }
-
-                    }
-
-
+                    RestrictLoanOption = modSettings.GetValue<bool>("LoanSettings", "AllowLoanRestriction");
+                    LoanAmount = loanVals[modSettings.GetInt("LoanSettings", "LoanMaxPerLevel")];
                 }
 
                 if (change.HasChanged("RegionEventsSettings"))
                 {
-
-                    RegionFactors = mod.GetSettings().GetValue<bool>("RegionEventsSettings", "AllowRegionFactors");
-                    PercentageLost = mod.GetSettings().GetValue<int>("RegionEventsSettings", "GoldPercentageLost");
-                    SpoilsOfWar = mod.GetSettings().GetValue<int>("RegionEventsSettings", "SpoilsOfWarPercentage");
-
+                    RegionFactors = modSettings.GetValue<bool>("RegionEventsSettings", "AllowRegionFactors");
+                    PercentageLost = modSettings.GetValue<int>("RegionEventsSettings", "GoldPercentageLost");
+                    SpoilsOfWar = modSettings.GetValue<int>("RegionEventsSettings", "SpoilsOfWarPercentage");
                 }
 
                 if (change.HasChanged("PrisonConsequencesSettings"))
                 {
-                    ResetDatePunish = mod.GetSettings().GetValue<bool>("PrisonConsequencesSettings", "AllowDepositDateReset");
-                    BankBan = mod.GetSettings().GetValue<bool>("PrisonConsequencesSettings", "AllowBankBanning");
+                    ResetDatePunish = modSettings.GetValue<bool>("PrisonConsequencesSettings", "AllowDepositDateReset");
+                    BankBan = modSettings.GetValue<bool>("PrisonConsequencesSettings", "AllowBankBanning");
 
+                    DaggerfallCourtWindow.OnEndPrisonTime -= PunishPrison;
+                    DaggerfallUI.UIManager.OnWindowChange -= PunishBanishment;
+
+                    if (ResetDatePunish == true)
+                        DaggerfallCourtWindow.OnEndPrisonTime += PunishPrison;
+
+                    if (BankBan == true)
+                    {
+                        SyncBanished();
+                        DaggerfallUI.UIManager.OnWindowChange += PunishBanishment;
+                    }
                 }
 
-
-                LoadedEventsFirstTime = true;
-
+                if (change.HasChanged("DepositSettings", "AllowDepositing"))
+                    SyncDepositState();
             }
             catch
             {
-
-                Debug.LogError(GeneralMessageHandler(MessageState.FAILED_LOAD_SETTINGS));
+                Debug.LogError(ErrorMessageHandler(BankModErrors.FAILED_LOAD_SETTINGS));
             }
 
             Profiler.EndSample();
         }
+
 
 
         #endregion
@@ -285,10 +223,17 @@ namespace BanksOverhaul
             mod.LoadSettingsCallback = LoadSettings;
             mod.LoadSettings();
 
-
-            DaggerfallWorkshop.Game.Serialization.SaveLoadManager.OnStartLoad += (SaveData_v1 saveData) =>
+            SaveLoadManager.OnStartLoad += _ =>
             {
                 HasLoadedData = false;
+            };
+
+            StartGameBehaviour.OnStartGame += (_, __) =>
+            {
+                HasLoadedData = true;
+                LoadedFirstTime = false;
+                LastCheckoutDate = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime() + ConversionTime;
+                RegionEventsRemainedDays = 0;
             };
 
         }
@@ -303,19 +248,21 @@ namespace BanksOverhaul
                 {
 
                     for (int i = 0; i < BankStructSize; i++)
+                    {
                         bankstruct[i] = new BankExpanded();
+
+                        if (BankBan == true)
+                            SyncBanishedRegion(i);
+                    }
+
                     LoadedFirstTime = true;
+                    DepositsActive = false;
+                    SyncDepositState();
 
                 }
 
                 if (RegionFactors == true)
                     WriteRegionFlags();
-
-                if (ResetDatePunish == true)
-                    PunishPrison();
-
-                if (BankBan == true)
-                    PunishBanishment();
 
                 if (AutomaticDeposit == true && AllowDepositing == true)
                 {
@@ -330,14 +277,6 @@ namespace BanksOverhaul
 
                 }
 
-                if (RestrictLoanOption == true)
-                {
-                    if (HasLoan == true)
-                        LoanAmount = 0;
-                    else LoanAmount = initialLoanAmount;
-
-                }
-
             }
 
         }
@@ -346,25 +285,22 @@ namespace BanksOverhaul
 
         #region LoanRestrictionMethods
 
-        private void RestrictLoaning(TransactionType type, TransactionResult result, int amount)
+        private static bool PlayerHasAnyLoan()
         {
+            BankRecordData_v1[] accounts = DaggerfallBankManager.BankAccounts;
 
-            if (result == TransactionResult.NONE)
-                HasLoan = true;
+            for (int i = 0; i < BankStructSize; i++)
+                if (accounts[i].loanTotal > 0)
+                    return true;
 
-        }
-
-        private void EnableLoaning(TransactionType type, TransactionResult result, int amount)
-        {
-            int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
-            if ((result == TransactionResult.NONE && DaggerfallBankManager.HasLoan(index) == false) || result == TransactionResult.OVERPAID_LOAN)
-                HasLoan = false;
-
-
+            return false;
         }
 
         public static int CalculateMaxBankLoan()
         {
+            if (RestrictLoanOption == true && PlayerHasAnyLoan() == true)
+                return 0;
+
             return playerentity.Level * LoanAmount;
         }
 
@@ -377,14 +313,39 @@ namespace BanksOverhaul
 
             if (HasLoadedData == true && GameManager.Instance.PlayerEnterExit.BuildingType == DFLocation.BuildingTypes.Bank && PlayerActivate.IsBuildingOpen(DFLocation.BuildingTypes.Bank))
             {
-
-                DaggerfallMessageBox mb = null;
                 int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
-                mb = DaggerfallUI.MessageBox(PrintBankQualityMessage(bankstruct[index].GetQualityType()), true);
+                DaggerfallUI.MessageBox(PrintBankQualityMessage(bankstruct[index].GetQualityType()), true);
             }
 
         }
 
+
+        #region DepositState
+
+        private void SyncDepositState()
+        {
+            if (HasLoadedData == false || LoadedFirstTime == false || AllowDepositing == DepositsActive)
+                return;
+
+            long CurrentDate = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime() + ConversionTime;
+
+            for (int i = 0; i < BankStructSize; i++)
+            {
+                if (bankstruct[i] == null)
+                    continue;
+
+                bankstruct[i].ResetDeposit();
+                bankstruct[i].SetBonusRewarded(false);
+
+                if (AllowDepositing == true && DaggerfallBankManager.BankAccounts[i].accountGold > 0 && (BankBan == false || IsRegionBanished(i) == false))
+                    bankstruct[i].SetBankDepositDate(CurrentDate);
+            }
+
+            DepositsActive = AllowDepositing;
+
+        }
+
+        #endregion
 
         #region NOAUTO
 
@@ -392,7 +353,7 @@ namespace BanksOverhaul
         {
             Profiler.BeginSample(ProfilingTag + nameof(SetDepositTimer));
 
-            if (result == TransactionResult.NONE)
+            if (result == TransactionResult.NONE && IsValidDeposit(type, amount))
             {
                 int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
                 long date = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime() + ConversionTime;
@@ -402,13 +363,13 @@ namespace BanksOverhaul
 
 
 
-                DaggerfallUI.AddHUDText(GeneralMessageHandler(DepositDaysNumber == 1 ? MessageState.DEPOSIT_ONE_DAY : MessageState.DEPOSIT, DepositDaysNumber), MessageDelay);
+                DaggerfallUI.AddHUDText(DepositMessageHandler(DepositDaysNumber == 1 ? DepositMessageState.DEPOSIT_ONE_DAY : DepositMessageState.DEPOSIT, DepositDaysNumber), MessageDelay);
 
 
             }
             else
             {
-                Debug.Log(GeneralMessageHandler(MessageState.FAILED_DEPOSIT));
+                Debug.Log(DepositMessageHandler(DepositMessageState.FAILED_DEPOSIT));
             }
 
             Profiler.EndSample();
@@ -424,13 +385,36 @@ namespace BanksOverhaul
 
             int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
             long CurrentDate = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime() + ConversionTime;
-            if (DaggerfallBankManager.BankAccounts[index].accountGold != 0 && CurrentDate >= bankstruct[index].GetBankDepositDate() + DepositDaysDue && bankstruct[index].IsBonusRewarded() == false && bankstruct[index].GetBankDepositDate() != 0)
+            if (CurrentDate >= bankstruct[index].GetBankDepositDate() + DepositDaysDue && bankstruct[index].IsBonusRewarded() == false && bankstruct[index].GetBankDepositDate() != 0)
             {
-                float bonusrate = CalculateBonusRate(index);
-                int BonusGold = CalculateBonusGold(index, bonusrate);
-                DaggerfallBankManager.BankAccounts[index].accountGold += BonusGold;
-                DaggerfallUI.AddHUDText(GeneralMessageHandler(MessageState.REWARD, BonusGold, (int)bonusrate), MessageDelay);
+                if (DaggerfallBankManager.BankAccounts[index].accountGold != 0)
+                {
+
+                    float bonusrate = CalculateBonusRate(index);
+                    int BonusGold = CalculateBonusGold(index, bonusrate);
+
+                    if (BonusGold != 0)
+                    {
+
+                        BonusGold = AddCappedGold(index, BonusGold);
+                        DaggerfallUI.AddHUDText(DepositMessageHandler(DepositMessageState.REWARD, BonusGold, (int)bonusrate), MessageDelay);
+
+                    }
+                    else
+                    {
+
+                        DaggerfallUI.AddHUDText(DepositMessageHandler(DepositMessageState.ZERO_PROFIT), MessageDelay);
+
+                    }
+
+                }
+                else
+                {
+                    DaggerfallUI.AddHUDText(DepositMessageHandler(DepositMessageState.MISSED_DEPOSIT), MessageDelay);
+                }
+
                 bankstruct[index].SetBonusRewarded(true);
+                bankstruct[index].SetBankDepositDate(0);
 
             }
 
@@ -445,15 +429,16 @@ namespace BanksOverhaul
         {
             Profiler.BeginSample(ProfilingTag + nameof(AUTOSetDepositTimer));
 
-            if (result == TransactionResult.NONE)
+            if (result == TransactionResult.NONE && IsValidDeposit(type, amount))
             {
                 int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
 
                 if (bankstruct[index].GetBankDepositDate() == 0)
                 {
                     long date = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime() + ConversionTime;
+                    bankstruct[index].SetRemainedDays(0);
                     bankstruct[index].SetBankDepositDate(date);
-                    DaggerfallUI.AddHUDText(GeneralMessageHandler(DepositDaysNumber == 1 ? MessageState.DEPOSIT_ONE_DAY : MessageState.DEPOSIT, DepositDaysNumber), MessageDelay);
+                    DaggerfallUI.AddHUDText(DepositMessageHandler(DepositDaysNumber == 1 ? DepositMessageState.DEPOSIT_ONE_DAY : DepositMessageState.DEPOSIT, DepositDaysNumber), MessageDelay);
 
 
                 }
@@ -461,7 +446,7 @@ namespace BanksOverhaul
             }
             else
             {
-                Debug.Log(GeneralMessageHandler(MessageState.FAILED_DEPOSIT));
+                Debug.Log(DepositMessageHandler(DepositMessageState.FAILED_DEPOSIT));
             }
 
             Profiler.EndSample();
@@ -487,24 +472,46 @@ namespace BanksOverhaul
                 if (initialGold == 0)
                 {
 
-                    DaggerfallUI.AddHUDText(GeneralMessageHandler(MessageState.MISSED_DEPOSIT), MessageDelay);
+                    DaggerfallUI.AddHUDText(DepositMessageHandler(DepositMessageState.MISSED_DEPOSIT), MessageDelay);
 
                 }
                 else
                 {
 
                     float bonusrate = CalculateBonusRate(index);
+                    int FinalGold = 0;
+                    int BonusGold = CalculateBonusGold(index, bonusrate);
 
-                    for (int i = 1; i <= DaysPassedFromLastPayout / DepositDaysDue; i++)
-                        DaggerfallBankManager.BankAccounts[index].accountGold += CalculateBonusGold(index, bonusrate);
-                    DaggerfallUI.AddHUDText(GeneralMessageHandler(MessageState.REWARD, DaggerfallBankManager.BankAccounts[index].accountGold - initialGold, (int)bonusrate), MessageDelay);
+                    for (int i = 1; i <= DaysPassedFromLastPayout / DepositDaysDue && BonusGold != 0; i++)
+                    {
+                        if (FinalGold + BonusGold >= GoldCap)
+                        {
+                            AddCappedGold(index, GoldCap - FinalGold);
+                            FinalGold = GoldCap;
+                            break;
+                        }
 
+                        FinalGold += AddCappedGold(index, BonusGold);
+
+                        BonusGold = CalculateBonusGold(index, bonusrate);
+
+                    }
+
+
+                    if (BonusGold != 0)
+                    {
+                        DaggerfallUI.AddHUDText(DepositMessageHandler(DepositMessageState.REWARD, DaggerfallBankManager.BankAccounts[index].accountGold - initialGold, (int)bonusrate), MessageDelay);
+                    }
+                    else
+                    {
+                        DaggerfallUI.AddHUDText(DepositMessageHandler(DepositMessageState.ZERO_PROFIT), MessageDelay);
+                    }
                 }
 
                 bankstruct[index].SetBankDepositDate(CurrentDate);
 
                 if (DaysPassedFromLastPayout >= DepositDaysDue)
-                    bankstruct[index].SetRemainedDays((DaysPassedFromLastPayout % DepositDaysDue));
+                    bankstruct[index].SetRemainedDays(DaysPassedFromLastPayout % DepositDaysDue);
                 else bankstruct[index].SetBankDepositDate(0);
 
             }
@@ -547,6 +554,7 @@ namespace BanksOverhaul
 
         private void WriteRegionFlags()
         {
+            const long DaysForRegionFlagRefresh = 55500;
 
             Profiler.BeginSample(ProfilingTag + nameof(WriteRegionFlags));
 
@@ -576,15 +584,36 @@ namespace BanksOverhaul
                             );
 
                             int goldlost = bankgold * PercentageLost / 100;
-                            DaggerfallBankManager.BankAccounts[i].accountGold -= goldlost;
-                            DaggerfallUI.AddHUDText(RegionEventsMessageBad(RegionName, flagsPacked, goldlost), MessageDelay);
+
+                            if (goldlost != 0)
+                            {
+                                DaggerfallBankManager.BankAccounts[i].accountGold -= goldlost;
+                                DaggerfallUI.AddHUDText(RegionEventsMessageHandler(RegionEventMessage.DISASTER, RegionName, flagsPacked, goldlost), MessageDelay);
+                            }
+                            else
+                            {
+
+                                DaggerfallUI.AddHUDText(RegionEventsMessageHandler(RegionEventMessage.DISASTER_NO_LOSS, RegionName, flagsPacked), MessageDelay);
+
+                            }
                         }
 
                         if (record_flags[2])
                         {
                             int goldwon = bankgold * SpoilsOfWar / 100;
-                            DaggerfallBankManager.BankAccounts[i].accountGold += goldwon;
-                            DaggerfallUI.AddHUDText(RegionEventsMessageGood(RegionName, goldwon), MessageDelay);
+
+                            if (goldwon != 0)
+                            {
+                                goldwon = AddCappedGold(i, goldwon);
+                                DaggerfallUI.AddHUDText(RegionEventsMessageHandler(RegionEventMessage.WAR_WON, RegionName, 0, goldwon), MessageDelay);
+                            }
+                            else
+                            {
+
+                                DaggerfallUI.AddHUDText(RegionEventsMessageHandler(RegionEventMessage.WAR_WON_NO_GAIN, RegionName), MessageDelay);
+
+                            }
+
                         }
 
 
@@ -604,50 +633,88 @@ namespace BanksOverhaul
         }
 
         #region PrisonConsequences
-        private void PunishBanishment()
+
+        private static bool IsRegionBanished(int regionIndex)
+        {
+            return (playerentity.RegionData[regionIndex].SeverePunishmentFlags & 1) != 0;
+        }
+
+        private void SyncBanishedRegion(int i)
+        {
+            if (bankstruct[i] != null && IsRegionBanished(i) == true)
+            {
+                bankstruct[i].SetBanished(true);
+                bankstruct[i].ResetDeposit();
+            }
+        }
+
+        private void SyncBanished()
+        {
+            for (int i = 0; i < BankStructSize; i++)
+                SyncBanishedRegion(i);
+        }
+
+        private void PunishBanishment(object sender, EventArgs eventargs)
         {
             Profiler.BeginSample(ProfilingTag + nameof(PunishBanishment));
 
-            if (playerentity.Arrested == true && PunishBanishApplied == false)
+            IUserInterfaceWindow top = DaggerfallUI.UIManager.TopWindow;
+            int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+
+
+            if (bankstruct[index] != null && IsRegionBanished(index) == true && bankstruct[index].IsBanished() == false)
             {
-
-                int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
-
-                if (playerentity.RegionData[index].SeverePunishmentFlags == 1)
-                {
-                    bankstruct[index].SetBankDepositDate(0);
-                    PunishBanishApplied = true;
-                }
-
-            }
-            else if (playerentity.Arrested == false && PunishBanishApplied == true)
-            {
-
-                PunishBanishApplied = false;
+                bankstruct[index].SetBanished(true);
+                bankstruct[index].ResetDeposit();
                 DaggerfallUI.AddHUDText(PrisonMessageHandler(PrisonMessage.BANISH), MessageDelay);
-
             }
-
-            if (GameManager.Instance.PlayerEnterExit.BuildingType == DFLocation.BuildingTypes.Bank)
+            else if (top is DaggerfallMerchantServicePopupWindow && GameManager.Instance.PlayerEnterExit.BuildingType == DFLocation.BuildingTypes.Bank && IsRegionBanished(index))
             {
-                int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
 
-                if (playerentity.RegionData[index].SeverePunishmentFlags == 1 && QuestMachine.Instance.LastNPCClicked != null)
+                StaticNPC currentNPC = QuestMachine.Instance.LastNPCClicked;
+
+                DaggerfallUI.UIManager.PopWindow();
+
+                if (currentNPC != null && currentNPC.Data.factionID == 510)
                 {
-
-                    StaticNPC currentNPC = QuestMachine.Instance.LastNPCClicked;
-
-                    if (currentNPC.gameObject.activeSelf == true && currentNPC.Data.factionID == 510)
+                    if (DaggerfallBankManager.HasLoan(index) == true)
                     {
-                        DaggerfallUI.UIManager.PopWindow();
+                        string WindowMessage = BannedWithLoanMsg + " (" + DaggerfallBankManager.BankAccounts[index].loanTotal + " gold)";
+                        ShowDecisionWindow(WindowMessage, () => RepayLoanWhileBanished(index));
+                    }
+                    else
+                    {
                         currentNPC.gameObject.SetActive(false);
                         DaggerfallUI.MessageBox(RaceBanMessage(playerentity.RaceTemplate.Name), true);
                     }
-
                 }
+
             }
 
             Profiler.EndSample();
+        }
+
+        private void RepayLoanWhileBanished(int regionIndex)
+        {
+            int loanTotal = DaggerfallBankManager.BankAccounts[regionIndex].loanTotal;
+            int accountGold = DaggerfallBankManager.BankAccounts[regionIndex].accountGold;
+
+            if (playerentity.GetGoldAmount() + accountGold < loanTotal)
+            {
+                DaggerfallUI.MessageBox((int)TransactionResult.NOT_ENOUGH_GOLD);
+                return;
+            }
+
+            int fromAccount = Math.Min(accountGold, loanTotal);
+
+            if (fromAccount > 0)
+                DaggerfallBankManager.MakeTransaction(TransactionType.Repaying_loan_from_account, fromAccount, regionIndex);
+
+            int remaining = DaggerfallBankManager.BankAccounts[regionIndex].loanTotal;
+
+            if (remaining > 0)
+                DaggerfallBankManager.MakeTransaction(TransactionType.Repaying_loan, remaining, regionIndex);
+
 
         }
 
@@ -655,29 +722,64 @@ namespace BanksOverhaul
         {
             Profiler.BeginSample(ProfilingTag + nameof(PunishPrison));
 
-            if (playerentity.InPrison == true && PunishPrisonApplied == false)
-            {
-                int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+            int index = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
 
-                if (bankstruct[index].GetBankDepositDate() != 0)
-                {
-                    bankstruct[index].SetBankDepositDate(0);
-                    PunishPrisonApplied = true;
-                }
-            }
-            else if (playerentity.InPrison == false && PunishPrisonApplied == true)
+            if (bankstruct[index] != null && bankstruct[index].GetBankDepositDate() != 0)
             {
-
+                bankstruct[index].ResetDeposit();
                 DaggerfallUI.AddHUDText(PrisonMessageHandler(PrisonMessage.PRISON), MessageDelay);
-                PunishPrisonApplied = false;
-
             }
 
             Profiler.EndSample();
-
         }
 
         #endregion
+
+        #region LOC Functionality
+        private static bool PlayerHasLOC()
+        {
+
+            return GameManager.Instance.PlayerEntity.Items.GetItem(ItemGroups.MiscItems, (int)MiscItems.Letter_of_credit) != null;
+
+        }
+
+        private void CheckLetterOfCredit(object sender, EventArgs eventargs)
+        {
+            if (DaggerfallUI.UIManager.TopWindow is DaggerfallBankingWindow)
+                HadLOC = PlayerHasLOC();
+        }
+
+        private void LetterOfCreditWithdrawn(TransactionType type, TransactionResult result, int amount)
+        {
+            if (result == TransactionResult.NONE)
+                HadLOC = true;
+        }
+
+        private bool IsValidDeposit(TransactionType type, int amount)
+        {
+            if (type == TransactionType.Depositing_LOC)
+            {
+                bool valid = HadLOC;
+                HadLOC = false;
+                return valid;
+            }
+
+            return amount != 0;
+        }
+
+        #endregion
+
+        private int AddCappedGold(int index, int amount)
+        {
+
+            if (amount > GoldCap)
+                amount = GoldCap;
+
+            DaggerfallBankManager.BankAccounts[index].accountGold += amount;
+
+            return amount;
+
+        }
 
         #region SaveMethods
 
@@ -694,10 +796,10 @@ namespace BanksOverhaul
             BanksRemasteredSaveData saveData = new BanksRemasteredSaveData
             {
                 bankstruct = new BankExpanded[BankStructSize],
-                HasLoan = false,
                 LoadedFirstTime = false,
                 RegionEventsRemainedDays = 0,
-                LastCheckoutDate = 0
+                LastCheckoutDate = 0,
+                DepositsActive = false
 
             };
 
@@ -725,10 +827,10 @@ namespace BanksOverhaul
                     saveData.bankstruct[i] = bankstruct[i];
                 }
 
-                saveData.HasLoan = HasLoan;
                 saveData.LoadedFirstTime = LoadedFirstTime;
                 saveData.RegionEventsRemainedDays = RegionEventsRemainedDays;
                 saveData.LastCheckoutDate = LastCheckoutDate;
+                saveData.DepositsActive = DepositsActive;
 
                 Profiler.EndSample();
 
@@ -737,7 +839,7 @@ namespace BanksOverhaul
             }
             catch
             {
-                Debug.LogError(MessageState.GET_SAVE_ERROR);
+                Debug.LogError(ErrorMessageHandler(BankModErrors.GET_SAVE_ERROR));
                 Profiler.EndSample();
                 return null;
             }
@@ -759,19 +861,23 @@ namespace BanksOverhaul
                 for (int i = 0; i < BankStructSize; i++)
                 {
                     bankstruct[i] = bankSaveData.bankstruct[i];
-
                 }
 
-                HasLoan = bankSaveData.HasLoan;
+                if (BankBan == true)
+                    SyncBanished();
+
                 LoadedFirstTime = bankSaveData.LoadedFirstTime;
                 RegionEventsRemainedDays = bankSaveData.RegionEventsRemainedDays;
                 LastCheckoutDate = bankSaveData.LastCheckoutDate;
+                DepositsActive = bankSaveData.DepositsActive;
                 HasLoadedData = true;
+
+                SyncDepositState();
 
             }
             catch
             {
-                Debug.LogError(GeneralMessageHandler(MessageState.LOAD_SAVE_ERROR));
+                Debug.LogError(ErrorMessageHandler(BankModErrors.LOAD_SAVE_ERROR));
             }
 
             Profiler.EndSample();

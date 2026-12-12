@@ -14,7 +14,7 @@
                 },
                 {
                     "Min": 1,
-                    "Max": 10,
+                    "Max": 5,
                     "Value": 3,
                     "Name": "BonusRate",
                     "Description": "The interest percentage",
@@ -22,8 +22,8 @@
                     "$type": "DaggerfallWorkshop.Game.Utility.ModSupport.ModSettings.SliderFloatKey"
                 },
                 {
-                    "Min": 1,
-                    "Max": 30,
+                    "Min": 10,
+                    "Max": 90,
                     "Value": 30,
                     "Name": "DepositDays",
                     "Description": "Number of days until payout",

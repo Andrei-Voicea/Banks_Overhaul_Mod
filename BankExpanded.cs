@@ -11,26 +11,28 @@ using UnityEngine;
 
 namespace BanksOverhaul
 {
+
+    public enum QualityType
+    {
+
+        UNDEFINED = 10,
+        WORST = -2,
+        POOR = -1,
+        AVERAGE = 0,
+        GOOD = 1,
+        BEST = 2
+
+
+    }
+
     public class BankExpanded
     {
-        public enum QualityType
-        {
-
-            UNDEFINED = 10,
-            WORST = -2,
-            POOR = -1,
-            AVERAGE = 0,
-            GOOD = 1,
-            BEST = 2
-
-
-        }
-
         #region Variables
         public long BankDepositDate;
         public long RemainedDays;
         public bool BonusRewarded;
         public QualityType Quality;
+        public bool Banished;
 
 
         #endregion
@@ -41,6 +43,7 @@ namespace BanksOverhaul
             SetBankDepositDate(0);
             SetRemainedDays(0);
             SetBonusRewarded(false);
+            SetBanished(false);
 
         }
 
@@ -69,6 +72,13 @@ namespace BanksOverhaul
         {
 
             return Quality;
+
+        }
+
+        public bool IsBanished()
+        {
+
+            return Banished;
 
         }
 
@@ -101,10 +111,27 @@ namespace BanksOverhaul
 
         }
 
+        public void SetBanished(bool _Banished)
+        {
+
+            Banished = _Banished;
+
+        }
+
 
         #endregion
 
+        #region Class Methods
 
+        public void ResetDeposit()
+        {
+            
+            SetBankDepositDate(0);
+            SetRemainedDays(0);
+
+        }
+
+        #endregion
 
     }
 
