@@ -6,10 +6,16 @@
 //Made by: Andrei Voicea                                          //
 ////////////////////////////////////////////////////////////////////
 
+using System;
+using DaggerfallWorkshop.Game;
+using DaggerfallWorkshop.Game.UserInterfaceWindows;
+
 namespace BanksOverhaul
 {
     public class BankMessageHandler
     {
+        public const string BannedWithLoanMsg = "We don't serve criminals, but your debt must still be paid. Repay now?";
+
         #region enums
         public enum DepositMessageState
         {
@@ -196,6 +202,24 @@ namespace BanksOverhaul
 
             return "Criminals like you belong to a cross, be gone";
 
+        }
+
+        public static void ShowDecisionWindow(string message, Action onApprove)
+        {
+            DaggerfallMessageBox messageBox = new DaggerfallMessageBox(DaggerfallUI.UIManager, DaggerfallUI.UIManager.TopWindow, true);
+            messageBox.SetText(message);
+            messageBox.ClickAnywhereToClose = false;
+            messageBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.Yes);
+            messageBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.No);
+            messageBox.OnButtonClick += (sender, button) =>
+            {
+                sender.CloseWindow();
+
+                if (button == DaggerfallMessageBox.MessageBoxButtons.Yes && onApprove != null)
+                    onApprove();
+            };
+            
+            messageBox.Show();
         }
 
     }

@@ -53,6 +53,7 @@ namespace BanksOverhaul
 
         private const long ConversionTime = DaggerfallDateTime.DaysPerYear * DaggerfallDateTime.MinutesPerDay;
         private const float MessageDelay = 6f;
+        private const int GoldCap = 500000;
 
         #endregion
 
@@ -289,7 +290,7 @@ namespace BanksOverhaul
             BankRecordData_v1[] accounts = DaggerfallBankManager.BankAccounts;
 
             for (int i = 0; i < BankStructSize; i++)
-                if (accounts[i].loanTotal > 0 && (BankBan == false || IsRegionBanished(i) == false))
+                if (accounts[i].loanTotal > 0)
                     return true;
 
             return false;
@@ -341,7 +342,7 @@ namespace BanksOverhaul
             }
 
             DepositsActive = AllowDepositing;
-            
+
         }
 
         #endregion
@@ -395,7 +396,7 @@ namespace BanksOverhaul
                     if (BonusGold != 0)
                     {
 
-                        DaggerfallBankManager.BankAccounts[index].accountGold += BonusGold;
+                        BonusGold = AddCappedGold(index, BonusGold);
                         DaggerfallUI.AddHUDText(DepositMessageHandler(DepositMessageState.REWARD, BonusGold, (int)bonusrate), MessageDelay);
 
                     }
@@ -478,13 +479,24 @@ namespace BanksOverhaul
                 {
 
                     float bonusrate = CalculateBonusRate(index);
+                    int FinalGold = 0;
                     int BonusGold = CalculateBonusGold(index, bonusrate);
 
                     for (int i = 1; i <= DaysPassedFromLastPayout / DepositDaysDue && BonusGold != 0; i++)
                     {
-                        DaggerfallBankManager.BankAccounts[index].accountGold += BonusGold;
+                        if (FinalGold + BonusGold >= GoldCap)
+                        {
+                            AddCappedGold(index, GoldCap - FinalGold);
+                            FinalGold = GoldCap;
+                            break;
+                        }
+
+                        FinalGold += AddCappedGold(index, BonusGold);
+
                         BonusGold = CalculateBonusGold(index, bonusrate);
+
                     }
+
 
                     if (BonusGold != 0)
                     {
@@ -592,7 +604,7 @@ namespace BanksOverhaul
 
                             if (goldwon != 0)
                             {
-                                DaggerfallBankManager.BankAccounts[i].accountGold += goldwon;
+                                goldwon = AddCappedGold(i, goldwon);
                                 DaggerfallUI.AddHUDText(RegionEventsMessageHandler(RegionEventMessage.WAR_WON, RegionName, 0, goldwon), MessageDelay);
                             }
                             else
@@ -658,17 +670,52 @@ namespace BanksOverhaul
             }
             else if (top is DaggerfallMerchantServicePopupWindow && GameManager.Instance.PlayerEnterExit.BuildingType == DFLocation.BuildingTypes.Bank && IsRegionBanished(index))
             {
+
                 StaticNPC currentNPC = QuestMachine.Instance.LastNPCClicked;
 
                 DaggerfallUI.UIManager.PopWindow();
 
                 if (currentNPC != null && currentNPC.Data.factionID == 510)
-                    currentNPC.gameObject.SetActive(false);
+                {
+                    if (DaggerfallBankManager.HasLoan(index) == true)
+                    {
+                        string WindowMessage = BannedWithLoanMsg + " (" + DaggerfallBankManager.BankAccounts[index].loanTotal + " gold)";
+                        ShowDecisionWindow(WindowMessage, () => RepayLoanWhileBanished(index));
+                    }
+                    else
+                    {
+                        currentNPC.gameObject.SetActive(false);
+                        DaggerfallUI.MessageBox(RaceBanMessage(playerentity.RaceTemplate.Name), true);
+                    }
+                }
 
-                DaggerfallUI.MessageBox(RaceBanMessage(playerentity.RaceTemplate.Name), true);
             }
 
             Profiler.EndSample();
+        }
+
+        private void RepayLoanWhileBanished(int regionIndex)
+        {
+            int loanTotal = DaggerfallBankManager.BankAccounts[regionIndex].loanTotal;
+            int accountGold = DaggerfallBankManager.BankAccounts[regionIndex].accountGold;
+
+            if (playerentity.GetGoldAmount() + accountGold < loanTotal)
+            {
+                DaggerfallUI.MessageBox((int)TransactionResult.NOT_ENOUGH_GOLD);
+                return;
+            }
+
+            int fromAccount = Math.Min(accountGold, loanTotal);
+
+            if (fromAccount > 0)
+                DaggerfallBankManager.MakeTransaction(TransactionType.Repaying_loan_from_account, fromAccount, regionIndex);
+
+            int remaining = DaggerfallBankManager.BankAccounts[regionIndex].loanTotal;
+
+            if (remaining > 0)
+                DaggerfallBankManager.MakeTransaction(TransactionType.Repaying_loan, remaining, regionIndex);
+
+
         }
 
         private void PunishPrison()
@@ -721,6 +768,18 @@ namespace BanksOverhaul
         }
 
         #endregion
+
+        private int AddCappedGold(int index, int amount)
+        {
+
+            if (amount > GoldCap)
+                amount = GoldCap;
+
+            DaggerfallBankManager.BankAccounts[index].accountGold += amount;
+
+            return amount;
+
+        }
 
         #region SaveMethods
 
